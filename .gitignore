@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# audio dataset output (generated, not source)
+dataset/**/*.wav
+dataset/dataset_labels.csv
+!dataset/.gitkeep
+
+.ipynb_checkpoints/
+
+# local Claude Code settings (machine-specific, not project config)
+.claude/settings.local.json

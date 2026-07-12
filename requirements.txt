@@ -1,0 +1,7 @@
+numpy
+soundfile
+pandas
+ipywidgets
+tqdm
+pydub
+streamlit
