@@ -11,10 +11,14 @@ build/
 
 # audio dataset output (generated, not source)
 dataset/**/*.wav
-dataset/dataset_labels.csv
+dataset/**/metadata.csv
+dataset/_legacy_uuid_backup/
 !dataset/.gitkeep
 
 .ipynb_checkpoints/
 
 # local Claude Code settings (machine-specific, not project config)
 .claude/settings.local.json
+
+# 사용자별 라벨 설정 (자동 생성, 기본값은 src/label_config.py의 DEFAULT_CONFIG)
+label_config.json

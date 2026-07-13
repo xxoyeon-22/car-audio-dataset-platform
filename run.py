@@ -13,7 +13,8 @@ from pathlib import Path
 from tqdm import tqdm
 
 from src.converter import ensure_wav
-from src.labeler import Label, append_metadata, next_sequence_number, save_segment
+from src.label_config import find_code, load_config
+from src.segment_store import SegmentLabel, save_segment
 from src.splitter import get_audio_info, split_wav
 from src.stats import print_summary
 
@@ -26,15 +27,15 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 
-def parse_args() -> argparse.Namespace:
-    """커맨드라인 인자를 파싱합니다."""
+def parse_args(presets: dict) -> argparse.Namespace:
+    """커맨드라인 인자를 파싱합니다. 값들은 라벨 설정(label_config.json)에 등록된 프리셋 중에서만 선택 가능합니다."""
     parser = argparse.ArgumentParser(description="WAV/MP3 파일을 지정 초 단위로 분할하고 라벨링합니다.")
     parser.add_argument("--input", required=True, type=Path, help="입력 WAV 또는 MP3 파일 경로")
     parser.add_argument("--seconds", required=True, type=float, help="분할 단위(초)")
-    parser.add_argument("--direction", required=True, help="방향 (자유 텍스트, 예: 정면, 45도)")
-    parser.add_argument("--distance", required=True, type=float, help="거리(미터)")
-    parser.add_argument("--car-type", required=True, choices=["현대", "기아"])
-    parser.add_argument("--place", required=True, choices=["백화점", "아파트"])
+    parser.add_argument("--direction", required=True, choices=[p["value"] for p in presets["directions"]])
+    parser.add_argument("--distance", required=True, type=float, choices=[p["value"] for p in presets["distances"]])
+    parser.add_argument("--car-type", required=True, choices=[p["value"] for p in presets["car_types"]])
+    parser.add_argument("--place", required=True, choices=[p["value"] for p in presets["places"]])
     parser.add_argument(
         "--last-chunk",
         default="discard",
@@ -45,8 +46,9 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """오디오 파일을 분할하고 라벨을 붙여 dataset/ 폴더에 저장합니다."""
-    args = parse_args()
+    """오디오 파일을 분할하고 라벨을 붙여 dataset/ 폴더에 라벨 코드 기반 파일명으로 저장합니다."""
+    presets = load_config()
+    args = parse_args(presets)
 
     if not args.input.exists():
         print(f"❌ 파일을 찾을 수 없습니다. 경로를 확인해주세요: {args.input}")
@@ -58,26 +60,24 @@ def main() -> None:
         print(str(e))
         return
 
-    try:
-        label = Label(args.direction, args.distance, args.car_type, args.place)
-    except ValueError as e:
-        print(str(e))
-        return
+    label = SegmentLabel(args.direction, args.distance, args.car_type, args.place)
+    codes = [
+        find_code(presets, "directions", label.direction),
+        find_code(presets, "distances", label.distance_m),
+        find_code(presets, "car_types", label.car_type),
+        find_code(presets, "places", label.place),
+    ]
+    use_underscore = presets["use_underscore"]
 
     samplerate, channels = get_audio_info(wav_path)
     segments = split_wav(wav_path, args.seconds, last_chunk_mode=args.last_chunk)
 
-    DATASET_DIR.mkdir(exist_ok=True)
-    start_sequence = next_sequence_number(DATASET_DIR, label)
-
     for i, segment in enumerate(tqdm(segments, desc="분할 및 저장 중")):
-        out_path = save_segment(segment, samplerate, DATASET_DIR, label, start_sequence + i)
         start = i * args.seconds
         end = start + args.seconds
-        source_range = f"{int(start // 60)}:{int(start % 60):02d}~{int(end // 60)}:{int(end % 60):02d}"
-        append_metadata(
-            DATASET_DIR, out_path.name, label, args.input.name, source_range,
-            args.seconds, samplerate, channels,
+        save_segment(
+            DATASET_DIR, segment, samplerate, channels, label, codes, use_underscore,
+            args.input.name, start, end,
         )
 
     print_summary(DATASET_DIR, len(segments))

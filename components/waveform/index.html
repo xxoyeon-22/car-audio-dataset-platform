@@ -1,0 +1,142 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    padding: 8px 4px;
+    font-family: -apple-system, "Segoe UI", sans-serif;
+    background: #FFFFFF;
+  }
+  #toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  button {
+    background: #2563EB;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #1D4ED8; }
+  #hint {
+    color: #64748B;
+    font-size: 12px;
+  }
+  #waveform { border: 1px solid #DBEAFE; border-radius: 8px; }
+  #spectrogram { border: 1px solid #DBEAFE; border-radius: 8px; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div id="toolbar">
+    <button id="playBtn" type="button">▶ 재생/정지</button>
+    <span id="hint">드래그해서 구간을 만드세요. 구간을 클릭하면 그 구간만 재생됩니다.</span>
+  </div>
+  <div id="waveform"></div>
+  <div id="spectrogram"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/wavesurfer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/regions.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/spectrogram.min.js"></script>
+<script>
+  function postToStreamlit(type, extra) {
+    window.parent.postMessage(Object.assign({ type, isStreamlitMessage: true }, extra || {}), "*");
+  }
+  function setComponentValue(value) {
+    postToStreamlit("streamlit:setComponentValue", { value, dataType: "json" });
+  }
+  function setFrameHeight(height) {
+    postToStreamlit("streamlit:setFrameHeight", { height });
+  }
+  postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+
+  let ws = null;
+  let regionsPlugin = null;
+  let lastSyncToken = null;
+  let lastAudioUrl = null;
+
+  function reportRegions() {
+    const regions = regionsPlugin
+      .getRegions()
+      .map((r) => ({ id: r.id, start: r.start, end: r.end }))
+      .sort((a, b) => a.start - b.start);
+    setComponentValue({ regions });
+  }
+
+  function syncRegionsFromArgs(regionList) {
+    regionsPlugin.clearRegions();
+    (regionList || []).forEach((r) => {
+      regionsPlugin.addRegion({
+        start: r.start,
+        end: r.end,
+        color: "rgba(37, 99, 235, 0.18)",
+        drag: true,
+        resize: true,
+      });
+    });
+    reportRegions();
+  }
+
+  function initPlayer(audioUrl) {
+    regionsPlugin = WaveSurfer.Regions.create();
+    ws = WaveSurfer.create({
+      container: "#waveform",
+      height: 96,
+      waveColor: "#93C5FD",
+      progressColor: "#2563EB",
+      cursorColor: "#1E3A8A",
+      url: audioUrl,
+      plugins: [
+        regionsPlugin,
+        WaveSurfer.Spectrogram.create({
+          container: "#spectrogram",
+          labels: true,
+          height: 110,
+          colorMap: undefined,
+        }),
+      ],
+    });
+
+    regionsPlugin.enableDragSelection({ color: "rgba(37, 99, 235, 0.18)" });
+    regionsPlugin.on("region-created", reportRegions);
+    regionsPlugin.on("region-updated", reportRegions);
+    regionsPlugin.on("region-removed", reportRegions);
+    regionsPlugin.on("region-clicked", (region, e) => {
+      e.stopPropagation();
+      region.play();
+    });
+
+    document.getElementById("playBtn").addEventListener("click", () => ws.playPause());
+
+    ws.on("ready", () => setFrameHeight(260));
+    ws.on("decode", () => setFrameHeight(260));
+  }
+
+  window.addEventListener("message", (event) => {
+    if (!event.data || event.data.type !== "streamlit:render") return;
+    const args = event.data.args || {};
+
+    if (!ws && args.audio_url) {
+      lastAudioUrl = args.audio_url;
+      initPlayer(args.audio_url);
+    } else if (ws && args.audio_url && args.audio_url !== lastAudioUrl) {
+      lastAudioUrl = args.audio_url;
+      ws.load(args.audio_url);
+    }
+
+    if (regionsPlugin && args.sync_token !== undefined && args.sync_token !== lastSyncToken) {
+      lastSyncToken = args.sync_token;
+      syncRegionsFromArgs(args.regions);
+    }
+  });
+
+  setFrameHeight(260);
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""데이터셋 통계 요약 계산/출력 모듈."""
+"""데이터셋 통계 계산/출력 모듈."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import csv
 from pathlib import Path
 from typing import TypedDict
 
-from src.labeler import CSV_FILENAME
+from src.segment_store import METADATA_FILENAME
 
 
 class SummaryData(TypedDict):
@@ -32,25 +32,22 @@ def _format_duration(total_seconds: float) -> str:
 
 
 def compute_summary(dataset_dir: Path, new_file_count: int) -> SummaryData:
-    """데이터셋 현황을 계산합니다.
-
-    방향/거리가 자유값이라 조합 총수가 고정되어 있지 않으므로,
-    실제로 존재하는 라벨 조합만 집계합니다.
-    """
-    csv_path = dataset_dir / CSV_FILENAME
+    """데이터셋 현황을 계산합니다. metadata.csv의 방향/거리/차종/장소 조합별로 집계합니다."""
+    csv_path = dataset_dir / METADATA_FILENAME
     combo_counts: dict[str, int] = {}
     total_seconds = 0.0
 
     if csv_path.exists():
         with open(csv_path, encoding="utf-8-sig") as f:
             for row in csv.DictReader(f):
-                combo = Path(row["파일명"]).stem.rsplit("_", 1)[0]
+                combo = f"{row['방향']}_{row['거리(m)']}m_{row['차종']}_{row['장소']}"
                 combo_counts[combo] = combo_counts.get(combo, 0) + 1
                 total_seconds += float(row["구간초"])
 
+    total_files = sum(combo_counts.values())
     return {
         "new_file_count": new_file_count,
-        "total_files": sum(combo_counts.values()),
+        "total_files": total_files,
         "total_seconds": total_seconds,
         "total_duration_text": _format_duration(total_seconds),
         "combo_counts": combo_counts,
