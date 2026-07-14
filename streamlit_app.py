@@ -15,7 +15,6 @@ import pandas as pd
 import streamlit as st
 
 from src.auth import require_password
-from src.folder_picker import pick_folder
 from src.label_config import load_config, set_dataset_dir
 from src.segment_store import METADATA_FILENAME, count_user_segments
 from src.stats import compute_summary
@@ -69,45 +68,29 @@ username_input = st.text_input(
 username = set_username(username_input)
 
 st.markdown("### 저장 위치")
-if "dataset_dir_pending" in st.session_state:
-    # 위젯이 이미 만들어진 뒤에는 그 키의 session_state를 직접 바꿀 수 없으므로,
-    # 다음 렌더링 시작 시점(위젯 생성 전)에 대기 중인 값을 반영합니다.
-    st.session_state.dataset_dir_field = st.session_state.pop("dataset_dir_pending")
-if "dataset_dir_field" not in st.session_state:
-    st.session_state.dataset_dir_field = presets.get("dataset_dir", "dataset")
-
-field_col, browse_col = st.columns([5, 1])
-with field_col:
-    dataset_dir_input = st.text_input(
-        "파일 저장 위치 (폴더 경로)", key="dataset_dir_field",
-        help="'구간 라벨링'에서 잘라낸 세그먼트 wav 파일과 metadata.csv가 저장될 폴더입니다. "
-        "**이 앱이 실행 중인 서버 컴퓨터 기준 경로**입니다 — 지금 이 페이지에 접속한 내 컴퓨터가 아닙니다. "
-        "모든 사용자가 공유하는 위치이며, 사용자 이름과는 별개입니다.",
-    )
-with browse_col:
-    st.markdown("<div style='margin-top:1.8rem;'></div>", unsafe_allow_html=True)
-    if st.button("📁 찾아보기", use_container_width=True, help="서버 컴퓨터에서 폴더 선택 대화상자를 엽니다."):
-        picked = pick_folder(dataset_dir_input.strip() or ".")
-        if picked:
-            st.session_state.dataset_dir_pending = picked
-            st.rerun()
-        else:
-            st.warning("⚠️ 폴더 선택 대화상자를 열 수 없습니다 (서버에 화면이 없는 환경일 수 있습니다). 경로를 직접 입력해주세요.")
+dataset_dir_input = st.text_input(
+    "파일 저장 위치 (폴더 경로)",
+    value=presets.get("dataset_dir", "dataset"),
+    help="'구간 라벨링'에서 잘라낸 세그먼트 wav 파일과 metadata.csv가 저장될 폴더입니다. "
+    "**이 앱이 실행 중인 서버 컴퓨터 기준 경로**입니다 — 지금 이 페이지에 접속한 내 컴퓨터가 아닙니다. "
+    "모든 사용자가 공유하는 위치이며, 사용자 이름과는 별개입니다.",
+)
 
 stripped_input = dataset_dir_input.strip()
-if stripped_input.startswith(("/home/", "~/")) or _looks_like_foreign_machine_path(stripped_input):
-    st.warning(
-        "⚠️ 이 경로는 다른 컴퓨터의 사용자 폴더처럼 보입니다. 이 앱은 지금 서버 컴퓨터에서 실행 중이라 "
-        "**입력한 내 컴퓨터가 아니라 이 서버 컴퓨터의 폴더**로 해석됩니다(존재하지 않으면 저장 시 오류가 납니다). "
-        "대신 이 서버 기준 경로(예: `dataset`)를 입력하거나 옆의 '📁 찾아보기' 버튼을 사용해주세요."
-    )
+is_foreign_path = stripped_input.startswith(("/home/", "~/")) or _looks_like_foreign_machine_path(stripped_input)
 
-if dataset_dir_input.strip() and dataset_dir_input != presets.get("dataset_dir", "dataset"):
+if is_foreign_path:
+    st.error(
+        "❌ 이 경로는 다른 컴퓨터의 사용자 폴더처럼 보여서 적용하지 않았습니다. 이 앱은 서버 컴퓨터 기준 "
+        "경로만 쓸 수 있습니다(예: `dataset`, `D:/dataset`) — 지금 이 페이지에 접속한 내 컴퓨터의 경로가 아닙니다."
+    )
+elif stripped_input and stripped_input != presets.get("dataset_dir", "dataset"):
     try:
-        presets = set_dataset_dir(dataset_dir_input)
+        presets = set_dataset_dir(stripped_input)
     except ValueError as e:
         st.error(str(e))
-DATASET_DIR = Path(dataset_dir_input.strip() or presets.get("dataset_dir", "dataset"))
+
+DATASET_DIR = Path(presets.get("dataset_dir", "dataset"))
 st.caption(f"'구간 라벨링'에서 저장하는 파일은 모두 여기(`{DATASET_DIR}`)에 저장됩니다.")
 
 if username:
