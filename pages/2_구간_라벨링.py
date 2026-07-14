@@ -39,7 +39,7 @@ from src.segment_store import (
 from src.segmentation import generate_grid_regions, region_signature
 from src.streamlit_components import audio_bytes_to_data_url, waveform_regions
 from src.ui_theme import apply_theme
-from src.user_state import get_username
+from src.user_state import get_session_username
 from src.vad import detect_active_regions
 
 DIRECT_INPUT_OPTION = "✏️ 직접 입력"
@@ -55,11 +55,11 @@ st.caption(
     "새 구간에는 '라벨 칠하기'에서 고른 현재 라벨이 자동으로 적용됩니다."
 )
 
-username = get_username()
+presets = get_label_presets()
+DATASET_DIR = Path(presets.get("dataset_dir", "dataset"))
+username = get_session_username(DATASET_DIR)
 if username:
     st.caption(f"현재 사용자: **{username}** — 저장하는 세그먼트에 '사용자' 값으로 함께 기록됩니다(저장 위치와는 무관, 히스토리 페이지에서 확인 가능).")
-
-presets = get_label_presets()
 
 
 def _brush_field(category: dict, key_prefix: str):
@@ -302,7 +302,6 @@ for idx, region in enumerate(sorted_regions):
 # ---- 6. 저장 ----
 st.subheader("6. 저장")
 
-DATASET_DIR = Path(presets.get("dataset_dir", "dataset"))
 st.caption(f"저장 위치: `{DATASET_DIR}` — 홈 화면의 '저장 위치'에서 바꿀 수 있습니다.")
 
 st.caption(

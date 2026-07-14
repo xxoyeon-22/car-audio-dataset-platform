@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import altair as alt
@@ -19,7 +20,23 @@ from src.label_config import load_config, set_dataset_dir
 from src.segment_store import METADATA_FILENAME, count_user_segments
 from src.stats import compute_summary
 from src.ui_theme import apply_theme
-from src.user_state import get_username, set_username
+from src.user_state import get_session_username, get_username, set_username
+
+_FOREIGN_USER_PATH = re.compile(r"[/\\]users[/\\]([^/\\]+)", re.IGNORECASE)
+
+
+def _looks_like_foreign_machine_path(raw_path: str) -> bool:
+    """다른 사람 자신의 컴퓨터 계정 경로(예: 다른 사람의 Mac/Windows 홈 폴더)로 보이는지 확인합니다.
+
+    이 서버(Windows)의 실제 계정 이름과 다른 'Users/<이름>' 패턴이면 남의 컴퓨터 경로를
+    이 서버 경로로 착각해 입력한 것으로 보고 경고합니다.
+    """
+    match = _FOREIGN_USER_PATH.search(raw_path)
+    if not match:
+        return False
+    server_username = os.environ.get("USERNAME", "")
+    return match.group(1).lower() != server_username.lower()
+
 
 st.set_page_config(page_title="자동차 위치 오디오 데이터셋 구축 플랫폼", page_icon="🎧", layout="centered")
 apply_theme()
@@ -77,11 +94,12 @@ with browse_col:
         else:
             st.warning("⚠️ 폴더 선택 대화상자를 열 수 없습니다 (서버에 화면이 없는 환경일 수 있습니다). 경로를 직접 입력해주세요.")
 
-if os.name == "nt" and dataset_dir_input.strip().startswith(("/Users/", "/home/", "~/")):
+stripped_input = dataset_dir_input.strip()
+if stripped_input.startswith(("/home/", "~/")) or _looks_like_foreign_machine_path(stripped_input):
     st.warning(
-        "⚠️ 이 경로는 Mac/Linux 스타일 경로처럼 보입니다. 이 앱은 지금 Windows 서버에서 실행 중이라 "
-        "**입력한 내 컴퓨터가 아니라 이 서버 컴퓨터의 폴더**로 해석됩니다. 대신 이 서버 기준 경로(예: `dataset`) "
-        "를 입력하거나 옆의 '📁 찾아보기' 버튼을 사용해주세요."
+        "⚠️ 이 경로는 다른 컴퓨터의 사용자 폴더처럼 보입니다. 이 앱은 지금 서버 컴퓨터에서 실행 중이라 "
+        "**입력한 내 컴퓨터가 아니라 이 서버 컴퓨터의 폴더**로 해석됩니다(존재하지 않으면 저장 시 오류가 납니다). "
+        "대신 이 서버 기준 경로(예: `dataset`)를 입력하거나 옆의 '📁 찾아보기' 버튼을 사용해주세요."
     )
 
 if dataset_dir_input.strip() and dataset_dir_input != presets.get("dataset_dir", "dataset"):
@@ -93,14 +111,20 @@ DATASET_DIR = Path(dataset_dir_input.strip() or presets.get("dataset_dir", "data
 st.caption(f"'구간 라벨링'에서 저장하는 파일은 모두 여기(`{DATASET_DIR}`)에 저장됩니다.")
 
 if username:
-    user_count = count_user_segments(DATASET_DIR, username)
+    session_username = get_session_username(DATASET_DIR)
+    if session_username != username:
+        st.info(
+            f"ℹ️ '{username}'라는 이름은 이미 히스토리에 있어서, 겹치지 않도록 이번 세션은 "
+            f"**'{session_username}'**으로 기록됩니다."
+        )
+    user_count = count_user_segments(DATASET_DIR, session_username)
     if user_count:
-        st.success(f"👋 '{username}'님, 이 이름으로 저장하신 세그먼트 {user_count}개를 확인했습니다.")
+        st.success(f"👋 '{session_username}'님, 이 이름으로 저장하신 세그먼트 {user_count}개를 확인했습니다.")
     else:
-        st.info(f"👋 '{username}'님은 아직 이 이름으로 저장한 세그먼트가 없습니다. '구간 라벨링'에서 저장하면 여기 기록됩니다.")
-    st.page_link("pages/4_히스토리.py", label="🕘 내 히스토리 보기", icon="🕘")
+        st.info(f"👋 '{session_username}'님은 아직 저장한 세그먼트가 없습니다. '구간 라벨링'에서 저장하면 여기 기록됩니다.")
+    st.page_link("pages/4_히스토리.py", label="🕘 히스토리 보기", icon="🕘")
 else:
-    st.caption("사용자 이름을 입력하면 저장 시 함께 태그되어, 나중에 '히스토리' 페이지에서 내가 만든 세그먼트만 따로 볼 수 있습니다.")
+    st.caption("사용자 이름을 입력하면 저장 시 함께 태그되어, '히스토리' 페이지에 그 이름의 기록이 쌓입니다.")
 
 st.markdown("### 작업 순서")
 nav1, nav2, nav3 = st.columns(3)

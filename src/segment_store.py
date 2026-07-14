@@ -117,7 +117,12 @@ def save_segment(
     username: str = "",
 ) -> Path:
     """세그먼트를 라벨 코드 기반 파일명으로 저장하고 metadata.csv에 한 행을 기록합니다."""
-    dataset_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        dataset_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ValueError(
+            f"❌ 저장 위치 '{dataset_dir}'를 만들 수 없습니다 (서버 컴퓨터 기준 경로가 맞는지 확인해주세요): {e}"
+        ) from e
     use_underscore = presets["use_underscore"]
     codes = codes_for_filename(presets, label)
     headers = build_csv_headers(presets)
@@ -181,6 +186,76 @@ def count_user_segments(dataset_dir: Path, username: str) -> int:
         if "사용자" not in (reader.fieldnames or []):
             return 0
         return sum(1 for row in reader if row.get("사용자") == username)
+
+
+def _all_usernames(dataset_dir: Path) -> list[str]:
+    """metadata.csv의 '사용자' 컬럼 값을 등장 순서대로(빈 값 제외) 모두 반환합니다."""
+    csv_path = dataset_dir / METADATA_FILENAME
+    if not csv_path.exists():
+        return []
+    with open(csv_path, encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        if "사용자" not in (reader.fieldnames or []):
+            return []
+        return [row["사용자"] for row in reader if row.get("사용자")]
+
+
+def resolve_session_username(dataset_dir: Path, requested_name: str) -> str:
+    """요청한 이름이 이미 histories에 있으면 겹치지 않도록 '-1', '-2'... 접미사를 붙여 반환합니다.
+
+    같은 이름을 여러 사람(또는 여러 세션)이 쓸 수 있으므로, 히스토리가 서로 섞이지 않도록
+    새 세션마다 고유한 이름을 배정합니다. 이미 이 이름을 쓴 적이 없다면 그대로 반환합니다.
+    """
+    if not requested_name:
+        return requested_name
+    existing = set(_all_usernames(dataset_dir))
+    if requested_name not in existing:
+        return requested_name
+    n = 1
+    while f"{requested_name}-{n}" in existing:
+        n += 1
+    return f"{requested_name}-{n}"
+
+
+def list_user_sessions(dataset_dir: Path) -> list[str]:
+    """metadata.csv에 기록된 고유한 사용자(히스토리) 이름 목록을 등장 순서대로 반환합니다."""
+    seen: list[str] = []
+    for name in _all_usernames(dataset_dir):
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
+def delete_user_session(dataset_dir: Path, username: str) -> int:
+    """특정 사용자(히스토리) 이름으로 태그된 모든 세그먼트(wav 파일 + metadata.csv 행)를 삭제합니다.
+
+    삭제한 행 수를 반환합니다. 되돌릴 수 없으므로 호출 전 확인 UI가 필요합니다.
+    """
+    csv_path = dataset_dir / METADATA_FILENAME
+    if not csv_path.exists() or not username:
+        return 0
+    with open(csv_path, encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        fieldnames = reader.fieldnames or []
+        rows = list(reader)
+    if "사용자" not in fieldnames:
+        return 0
+
+    keep_rows = [row for row in rows if row.get("사용자") != username]
+    removed_rows = [row for row in rows if row.get("사용자") == username]
+    if not removed_rows:
+        return 0
+
+    for row in removed_rows:
+        wav_path = dataset_dir / row["파일명"]
+        if wav_path.exists():
+            wav_path.unlink()
+
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(keep_rows)
+    return len(removed_rows)
 
 
 def count_value_usage(dataset_dir: Path, category_label: str, value) -> int:
