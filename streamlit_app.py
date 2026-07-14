@@ -51,6 +51,10 @@ username_input = st.text_input(
 username = set_username(username_input)
 
 st.markdown("### 저장 위치")
+if "dataset_dir_pending" in st.session_state:
+    # 위젯이 이미 만들어진 뒤에는 그 키의 session_state를 직접 바꿀 수 없으므로,
+    # 다음 렌더링 시작 시점(위젯 생성 전)에 대기 중인 값을 반영합니다.
+    st.session_state.dataset_dir_field = st.session_state.pop("dataset_dir_pending")
 if "dataset_dir_field" not in st.session_state:
     st.session_state.dataset_dir_field = presets.get("dataset_dir", "dataset")
 
@@ -66,7 +70,7 @@ with browse_col:
     if st.button("📁 찾아보기", use_container_width=True, help="서버 컴퓨터에서 폴더 선택 대화상자를 엽니다."):
         picked = pick_folder(dataset_dir_input.strip() or ".")
         if picked:
-            st.session_state.dataset_dir_field = picked
+            st.session_state.dataset_dir_pending = picked
             st.rerun()
         else:
             st.warning("⚠️ 폴더 선택 대화상자를 열 수 없습니다 (서버에 화면이 없는 환경일 수 있습니다). 경로를 직접 입력해주세요.")
