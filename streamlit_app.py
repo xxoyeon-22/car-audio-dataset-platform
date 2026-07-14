@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import altair as alt
@@ -63,6 +64,7 @@ with field_col:
     dataset_dir_input = st.text_input(
         "파일 저장 위치 (폴더 경로)", key="dataset_dir_field",
         help="'구간 라벨링'에서 잘라낸 세그먼트 wav 파일과 metadata.csv가 저장될 폴더입니다. "
+        "**이 앱이 실행 중인 서버 컴퓨터 기준 경로**입니다 — 지금 이 페이지에 접속한 내 컴퓨터가 아닙니다. "
         "모든 사용자가 공유하는 위치이며, 사용자 이름과는 별개입니다.",
     )
 with browse_col:
@@ -74,6 +76,13 @@ with browse_col:
             st.rerun()
         else:
             st.warning("⚠️ 폴더 선택 대화상자를 열 수 없습니다 (서버에 화면이 없는 환경일 수 있습니다). 경로를 직접 입력해주세요.")
+
+if os.name == "nt" and dataset_dir_input.strip().startswith(("/Users/", "/home/", "~/")):
+    st.warning(
+        "⚠️ 이 경로는 Mac/Linux 스타일 경로처럼 보입니다. 이 앱은 지금 Windows 서버에서 실행 중이라 "
+        "**입력한 내 컴퓨터가 아니라 이 서버 컴퓨터의 폴더**로 해석됩니다. 대신 이 서버 기준 경로(예: `dataset`) "
+        "를 입력하거나 옆의 '📁 찾아보기' 버튼을 사용해주세요."
+    )
 
 if dataset_dir_input.strip() and dataset_dir_input != presets.get("dataset_dir", "dataset"):
     try:
