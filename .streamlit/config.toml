@@ -5,3 +5,8 @@ backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#EFF6FF"
 textColor = "#0F172A"
 font = "sans serif"
+
+[server]
+# 기본 200MB로는 현장 녹음 파일이 쉽게 걸려서 넉넉히 늘림 (2GB).
+# 그래도 부족하면 "구간 라벨링" 페이지의 "서버 로컬 경로 직접 지정"으로 업로드 자체를 건너뛸 수 있음.
+maxUploadSize = 2048

@@ -8,18 +8,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
-from src.label_config import load_config
-from src.segment_store import METADATA_FILENAME
+from src.auth import require_password
+from src.folder_picker import pick_folder
+from src.label_config import load_config, set_dataset_dir
+from src.segment_store import METADATA_FILENAME, count_user_segments
 from src.stats import compute_summary
 from src.ui_theme import apply_theme
+from src.user_state import get_username, set_username
 
 st.set_page_config(page_title="자동차 위치 오디오 데이터셋 구축 플랫폼", page_icon="🎧", layout="centered")
 apply_theme()
+require_password()
 
-DATASET_DIR = Path(load_config().get("dataset_dir", "dataset"))
+presets = load_config()
 
 st.markdown(
     '<h1 style="white-space:nowrap; font-size:clamp(1.1rem, 4vw, 2.25rem); '
@@ -28,24 +33,79 @@ st.markdown(
 )
 st.markdown(
     '<p style="color:#64748B; font-size:0.8rem; letter-spacing:0.08em; margin-top:0; margin-bottom:0.8rem;">'
-    'Built by <span style="color:#2563EB; font-weight:600;">AURA LAB</span></p>',
+    'Built by <a href="https://sites.google.com/view/soyul-han/home" target="_blank" '
+    'style="color:#2563EB; font-weight:600; text-decoration:none;">AURA LAB</a></p>',
     unsafe_allow_html=True,
 )
 st.caption("음원 위치 추정(Sound Source Localization) 모델 학습용 데이터셋을 만듭니다.")
 
-st.markdown("### 사용 방법")
-st.markdown(
-    """
-    왼쪽 사이드바에서 원하는 작업 페이지로 이동하세요.
-
-    - **구간 라벨링** — 방향·거리·차종·장소로 이루어진 "현재 라벨(브러시)"을 먼저 고른 뒤, 그 라벨을
-      드래그 / N초 그리드 분할 / 무음 구간 자동 감지(VAD)로 만든 구간에 칠합니다. 저장하면 라벨 코드를
-      조합한 파일명(예: `H_3.5m_F_D_001.wav`) + `metadata.csv`로 기록되고, 실수하면 되돌리기(Undo)할 수
-      있으며, 작업 결과는 zip으로 내보낼 수 있습니다.
-    - **라벨 설정** — 방향·거리·차종·장소 프리셋(표시값 + 파일명 코드)과 언더바 사용 여부를 한 곳에서 관리합니다.
-    - **스펙트로그램 분석** — 저장된 세그먼트 하나를 골라 파형과 멜 스펙트로그램을 확인합니다.
-    """
+st.markdown("### 사용자")
+username_input = st.text_input(
+    "사용자 이름 (ID)",
+    value=get_username(),
+    placeholder="예: 홍길동",
+    help="비밀번호 없이 이름만 구분합니다. 저장 위치와는 무관하며(저장 위치는 모두가 공유), "
+    "저장할 때 '이 세그먼트를 누가 만들었는지' 태그로만 함께 기록됩니다. "
+    "같은 이름을 다시 입력하면 '히스토리' 페이지에서 그동안 이 이름으로 저장한 세그먼트를 모아 볼 수 있습니다.",
 )
+username = set_username(username_input)
+
+st.markdown("### 저장 위치")
+if "dataset_dir_field" not in st.session_state:
+    st.session_state.dataset_dir_field = presets.get("dataset_dir", "dataset")
+
+field_col, browse_col = st.columns([5, 1])
+with field_col:
+    dataset_dir_input = st.text_input(
+        "파일 저장 위치 (폴더 경로)", key="dataset_dir_field",
+        help="'구간 라벨링'에서 잘라낸 세그먼트 wav 파일과 metadata.csv가 저장될 폴더입니다. "
+        "모든 사용자가 공유하는 위치이며, 사용자 이름과는 별개입니다.",
+    )
+with browse_col:
+    st.markdown("<div style='margin-top:1.8rem;'></div>", unsafe_allow_html=True)
+    if st.button("📁 찾아보기", use_container_width=True, help="서버 컴퓨터에서 폴더 선택 대화상자를 엽니다."):
+        picked = pick_folder(dataset_dir_input.strip() or ".")
+        if picked:
+            st.session_state.dataset_dir_field = picked
+            st.rerun()
+        else:
+            st.warning("⚠️ 폴더 선택 대화상자를 열 수 없습니다 (서버에 화면이 없는 환경일 수 있습니다). 경로를 직접 입력해주세요.")
+
+if dataset_dir_input.strip() and dataset_dir_input != presets.get("dataset_dir", "dataset"):
+    try:
+        presets = set_dataset_dir(dataset_dir_input)
+    except ValueError as e:
+        st.error(str(e))
+DATASET_DIR = Path(dataset_dir_input.strip() or presets.get("dataset_dir", "dataset"))
+st.caption(f"'구간 라벨링'에서 저장하는 파일은 모두 여기(`{DATASET_DIR}`)에 저장됩니다.")
+
+if username:
+    user_count = count_user_segments(DATASET_DIR, username)
+    if user_count:
+        st.success(f"👋 '{username}'님, 이 이름으로 저장하신 세그먼트 {user_count}개를 확인했습니다.")
+    else:
+        st.info(f"👋 '{username}'님은 아직 이 이름으로 저장한 세그먼트가 없습니다. '구간 라벨링'에서 저장하면 여기 기록됩니다.")
+    st.page_link("pages/4_히스토리.py", label="🕘 내 히스토리 보기", icon="🕘")
+else:
+    st.caption("사용자 이름을 입력하면 저장 시 함께 태그되어, 나중에 '히스토리' 페이지에서 내가 만든 세그먼트만 따로 볼 수 있습니다.")
+
+st.markdown("### 작업 순서")
+nav1, nav2, nav3 = st.columns(3)
+with nav1:
+    st.page_link(
+        "pages/1_라벨_설정.py", label="① 라벨 프리셋 설정", icon="🏷️", use_container_width=True,
+    )
+    st.caption("방향·거리·차종·장소와 파일명 코드를 먼저 정합니다.")
+with nav2:
+    st.page_link(
+        "pages/2_구간_라벨링.py", label="② 오디오 분할 및 라벨링", icon="✂️", use_container_width=True,
+    )
+    st.caption("파일을 올려 구간을 만들고 라벨을 칠한 뒤 저장합니다.")
+with nav3:
+    st.page_link(
+        "pages/3_스펙트로그램_분석.py", label="③ 데이터 검증 및 분석", icon="📊", use_container_width=True,
+    )
+    st.caption("저장된 세그먼트를 골라 파형/멜 스펙트로그램을 확인합니다.")
 
 st.divider()
 st.subheader("전체 데이터셋 현황")
@@ -71,5 +131,26 @@ if summary["combo_counts"]:
             mime="text/csv",
             use_container_width=True,
         )
+
+    if summary["category_distributions"]:
+        st.markdown("#### 카테고리별 분포")
+        st.caption("클래스 불균형을 조기에 확인하는 용도입니다.")
+        dist_cols = st.columns(2)
+        for i, (category_label, counts) in enumerate(summary["category_distributions"].items()):
+            with dist_cols[i % 2]:
+                st.caption(category_label)
+                dist_df = pd.DataFrame(
+                    {"값": list(counts.keys()), "파일 수": list(counts.values())}
+                ).sort_values("파일 수", ascending=False)
+                chart = (
+                    alt.Chart(dist_df)
+                    .mark_bar(size=16, color="#2563EB")
+                    .encode(
+                        x=alt.X("값:N", sort="-y", title=None),
+                        y=alt.Y("파일 수:Q"),
+                        tooltip=["값", "파일 수"],
+                    )
+                )
+                st.altair_chart(chart, use_container_width=True)
 else:
     st.info("아직 생성된 데이터가 없습니다. 왼쪽 사이드바에서 작업을 시작해보세요.")

@@ -1,4 +1,4 @@
-"""스펙트로그램 분석 페이지 - 저장된 세그먼트 1개를 골라 멜 스펙트로그램을 확인합니다."""
+"""스펙트로그램 분석 페이지 - 저장된 세그먼트 1개를 골라 확인하고 검수 상태/라벨을 관리합니다."""
 
 from __future__ import annotations
 
@@ -12,57 +12,114 @@ import pandas as pd
 import soundfile as sf
 import streamlit as st
 
+from src.auth import require_password
 from src.label_config import load_config
-from src.segment_store import METADATA_FILENAME
+from src.segment_store import REVIEW_STATUSES, read_metadata_row, update_metadata_row
 from src.ui_theme import apply_theme
 
 # 그래프의 한글 라벨(파형, 멜 스펙트로그램 등)이 깨지지 않도록 한글 폰트 지정
 plt.rcParams["font.family"] = "Malgun Gothic"
 plt.rcParams["axes.unicode_minus"] = False
 
-st.set_page_config(page_title="스펙트로그램 분석", page_icon="🎧", layout="centered")
+st.set_page_config(page_title="스펙트로그램 분석", page_icon="🎧", layout="wide")
 apply_theme()
+require_password()
 
-DATASET_DIR = Path(load_config().get("dataset_dir", "dataset"))
+presets = load_config()
+DATASET_DIR = Path(presets.get("dataset_dir", "dataset"))
 
 st.title("스펙트로그램 분석")
-st.caption("저장된 세그먼트 하나를 선택해 파형과 멜 스펙트로그램을 확인합니다 (시각화 전용, 원본 파일에는 영향 없음).")
+st.caption(
+    "저장된 세그먼트 하나를 선택해 파형과 멜 스펙트로그램을 확인하고, 검수 상태를 기록하거나 "
+    "라벨이 잘못됐으면 바로 고칠 수 있습니다 (시각화는 전용, 원본 파일 자체는 바뀌지 않음)."
+)
 
 wav_files = sorted(DATASET_DIR.glob("*.wav"))
 if not wav_files:
     st.info("아직 저장된 세그먼트가 없습니다. '구간 라벨링' 페이지에서 먼저 저장해주세요.")
     st.stop()
 
-selected_name = st.selectbox("세그먼트 선택", [p.name for p in wav_files])
-selected_path = DATASET_DIR / selected_name
+left_col, right_col = st.columns([1, 2])
 
-samples, samplerate = sf.read(str(selected_path), dtype="float32", always_2d=True)
-mono = samples.mean(axis=1)
+with left_col:
+    selected_name = st.selectbox("세그먼트 선택", [p.name for p in wav_files])
+    selected_path = DATASET_DIR / selected_name
 
-st.audio(str(selected_path))
+    samples, samplerate = sf.read(str(selected_path), dtype="float32", always_2d=True)
+    mono = samples.mean(axis=1)
 
-metadata_path = DATASET_DIR / METADATA_FILENAME
-if metadata_path.exists():
-    df = pd.read_csv(metadata_path, encoding="utf-8-sig")
-    row = df[df["파일명"] == selected_name]
-    if not row.empty:
-        st.dataframe(row, use_container_width=True, hide_index=True)
+    st.audio(str(selected_path))
 
-n_mels = st.slider("Mel bin 수", 32, 256, 128, step=32)
+    row = read_metadata_row(DATASET_DIR, selected_name)
+    if row:
+        st.dataframe(pd.DataFrame([row]).astype(str).T, use_container_width=True)
 
-mel_spec = librosa.feature.melspectrogram(y=mono, sr=samplerate, n_mels=n_mels)
-mel_spec_db = librosa.power_to_db(mel_spec, ref=np.max)
+        st.markdown("#### 검수 상태")
+        current_status = row.get("검수상태") or REVIEW_STATUSES[0]
+        status_index = REVIEW_STATUSES.index(current_status) if current_status in REVIEW_STATUSES else 0
+        new_status = st.selectbox("상태", REVIEW_STATUSES, index=status_index, key=f"status_{selected_name}")
+        if new_status != current_status:
+            update_metadata_row(DATASET_DIR, selected_name, {"검수상태": new_status})
+            st.success(f"✅ 검수 상태를 '{new_status}'(으)로 변경했습니다.")
+            st.rerun()
 
-fig, (ax_wave, ax_mel) = plt.subplots(2, 1, figsize=(8, 6), height_ratios=[1, 2])
+        with st.expander("✏️ 라벨 수정"):
+            st.caption("파일명은 그대로 유지되고 metadata.csv의 값만 바뀝니다 (metadata.csv가 항상 정답입니다).")
+            edited_values: dict[str, object] = {}
+            for cat in presets["categories"]:
+                col_label = cat["label"]
+                current_raw = row.get(col_label, "")
+                widget_key = f"edit_{selected_name}_{cat['key']}"
 
-ax_wave.plot(np.linspace(0, len(mono) / samplerate, len(mono)), mono, color="#2563EB", linewidth=0.6)
-ax_wave.set_xlim(0, len(mono) / samplerate)
-ax_wave.set_ylabel("Amplitude")
-ax_wave.set_title(f"파형 - {selected_name}")
+                if cat["open_ended"]:
+                    if cat["numeric"]:
+                        try:
+                            default_val = float(current_raw)
+                        except (TypeError, ValueError):
+                            default_val = 0.0
+                        edited_values[col_label] = st.number_input(
+                            col_label, value=default_val, step=0.1, key=widget_key
+                        )
+                    else:
+                        edited_values[col_label] = st.text_input(col_label, value=current_raw, key=widget_key)
+                    continue
 
-img = librosa.display.specshow(mel_spec_db, sr=samplerate, x_axis="time", y_axis="mel", ax=ax_mel, cmap="Blues")
-fig.colorbar(img, ax=ax_mel, format="%+2.0f dB")
-ax_mel.set_title("멜 스펙트로그램")
+                options = [item["value"] for item in cat["items"]]
+                if cat["numeric"]:
+                    try:
+                        current_value = float(current_raw)
+                    except (TypeError, ValueError):
+                        current_value = None
+                else:
+                    current_value = current_raw
 
-fig.tight_layout()
-st.pyplot(fig)
+                display_options = list(options)
+                if current_value is not None and current_value not in display_options:
+                    display_options = [current_value, *display_options]
+                idx = display_options.index(current_value) if current_value in display_options else 0
+                edited_values[col_label] = st.selectbox(col_label, display_options, index=idx, key=widget_key)
+
+            if st.button("라벨 수정 저장", type="primary", use_container_width=True):
+                update_metadata_row(DATASET_DIR, selected_name, edited_values)
+                st.success("✅ 라벨을 수정했습니다.")
+                st.rerun()
+
+with right_col:
+    n_mels = st.slider("Mel bin 수", 32, 256, 128, step=32)
+
+    mel_spec = librosa.feature.melspectrogram(y=mono, sr=samplerate, n_mels=n_mels)
+    mel_spec_db = librosa.power_to_db(mel_spec, ref=np.max)
+
+    fig, (ax_wave, ax_mel) = plt.subplots(2, 1, figsize=(7, 5.5), height_ratios=[1, 2])
+
+    ax_wave.plot(np.linspace(0, len(mono) / samplerate, len(mono)), mono, color="#2563EB", linewidth=0.6)
+    ax_wave.set_xlim(0, len(mono) / samplerate)
+    ax_wave.set_ylabel("Amplitude")
+    ax_wave.set_title(f"파형 - {selected_name}")
+
+    img = librosa.display.specshow(mel_spec_db, sr=samplerate, x_axis="time", y_axis="mel", ax=ax_mel, cmap="Blues")
+    fig.colorbar(img, ax=ax_mel, format="%+2.0f dB")
+    ax_mel.set_title("멜 스펙트로그램")
+
+    fig.tight_layout()
+    st.pyplot(fig)

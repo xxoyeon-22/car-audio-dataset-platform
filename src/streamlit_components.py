@@ -24,6 +24,7 @@ def waveform_regions(
     audio_url: str,
     regions: list[dict] | None,
     sync_token: int,
+    channels: int,
     key: str,
 ) -> dict:
     """파형+스펙트로그램을 그리고 드래그로 만든 구간 목록을 반환하는 컴포넌트.
@@ -34,6 +35,8 @@ def waveform_regions(
             바뀔 때만 실제로 반영됨. 사용자가 직접 드래그한 상태를 덮어쓰지 않으려면
             변경이 없을 때는 sync_token을 유지해야 함.
         sync_token: regions를 강제로 재동기화할 때마다 값을 바꿔야 하는 토큰.
+        channels: 오디오 채널 수. 2 이상이면 채널별로 파형을 분리해서 표시함
+            (마이크 배열 채널 간 신호를 육안으로 비교할 수 있도록).
         key: Streamlit 위젯 key.
 
     Returns:
@@ -43,6 +46,7 @@ def waveform_regions(
         audio_url=audio_url,
         regions=regions,
         sync_token=sync_token,
+        channels=channels,
         key=key,
         default={"regions": []},
     )

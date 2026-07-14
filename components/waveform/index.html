@@ -83,11 +83,13 @@
     reportRegions();
   }
 
-  function initPlayer(audioUrl) {
+  function initPlayer(audioUrl, channels) {
     regionsPlugin = WaveSurfer.Regions.create();
-    ws = WaveSurfer.create({
+    const isMultiChannel = channels && channels > 1;
+    const perChannelHeight = 40;
+
+    const waveOptions = {
       container: "#waveform",
-      height: 96,
       waveColor: "#93C5FD",
       progressColor: "#2563EB",
       cursorColor: "#1E3A8A",
@@ -101,7 +103,17 @@
           colorMap: undefined,
         }),
       ],
-    });
+    };
+
+    if (isMultiChannel) {
+      // 채널별로 파형을 분리해서 표시 (마이크 배열 채널 간 신호 비교용)
+      waveOptions.height = perChannelHeight;
+      waveOptions.splitChannels = Array.from({ length: channels }, () => ({ overlay: false }));
+    } else {
+      waveOptions.height = 96;
+    }
+
+    ws = WaveSurfer.create(waveOptions);
 
     regionsPlugin.enableDragSelection({ color: "rgba(37, 99, 235, 0.18)" });
     regionsPlugin.on("region-created", reportRegions);
@@ -114,8 +126,9 @@
 
     document.getElementById("playBtn").addEventListener("click", () => ws.playPause());
 
-    ws.on("ready", () => setFrameHeight(260));
-    ws.on("decode", () => setFrameHeight(260));
+    const totalHeight = 150 + (isMultiChannel ? channels * perChannelHeight : 96);
+    ws.on("ready", () => setFrameHeight(totalHeight));
+    ws.on("decode", () => setFrameHeight(totalHeight));
   }
 
   window.addEventListener("message", (event) => {
@@ -124,7 +137,7 @@
 
     if (!ws && args.audio_url) {
       lastAudioUrl = args.audio_url;
-      initPlayer(args.audio_url);
+      initPlayer(args.audio_url, args.channels);
     } else if (ws && args.audio_url && args.audio_url !== lastAudioUrl) {
       lastAudioUrl = args.audio_url;
       ws.load(args.audio_url);

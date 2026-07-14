@@ -15,6 +15,9 @@ dataset/**/metadata.csv
 dataset/_legacy_uuid_backup/
 !dataset/.gitkeep
 
+# 사용자 이름별 전용 데이터셋 폴더 (dataset_<사용자이름>/, 생성됨)
+dataset_*/
+
 .ipynb_checkpoints/
 
 # local Claude Code settings (machine-specific, not project config)
@@ -22,3 +25,10 @@ dataset/_legacy_uuid_backup/
 
 # 사용자별 라벨 설정 (자동 생성, 기본값은 src/label_config.py의 DEFAULT_CONFIG)
 label_config.json
+
+# streamlit 서버 실행 로그
+streamlit_run.log
+cloudflared_tunnel.log
+
+# 공유 접근 비밀번호 (절대 git에 커밋하지 말 것)
+.streamlit/secrets.toml

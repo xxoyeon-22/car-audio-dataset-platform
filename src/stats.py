@@ -6,7 +6,7 @@ import csv
 from pathlib import Path
 from typing import TypedDict
 
-from src.segment_store import METADATA_FILENAME
+from src.segment_store import METADATA_FILENAME, category_columns
 
 
 class SummaryData(TypedDict):
@@ -15,6 +15,7 @@ class SummaryData(TypedDict):
     total_seconds: float
     total_duration_text: str
     combo_counts: dict[str, int]
+    category_distributions: dict[str, dict[str, int]]
 
 
 def _format_duration(total_seconds: float) -> str:
@@ -32,17 +33,27 @@ def _format_duration(total_seconds: float) -> str:
 
 
 def compute_summary(dataset_dir: Path, new_file_count: int) -> SummaryData:
-    """데이터셋 현황을 계산합니다. metadata.csv의 방향/거리/차종/장소 조합별로 집계합니다."""
+    """데이터셋 현황을 계산합니다.
+
+    metadata.csv의 실제 헤더를 기준으로 라벨 카테고리 컬럼을 판단하므로(고정 4개가 아님),
+    카테고리를 추가/삭제/이름변경한 뒤에도 예전에 저장된 metadata.csv를 안전하게 읽습니다.
+    """
     csv_path = dataset_dir / METADATA_FILENAME
     combo_counts: dict[str, int] = {}
+    category_distributions: dict[str, dict[str, int]] = {}
     total_seconds = 0.0
 
     if csv_path.exists():
         with open(csv_path, encoding="utf-8-sig") as f:
-            for row in csv.DictReader(f):
-                combo = f"{row['방향']}_{row['거리(m)']}m_{row['차종']}_{row['장소']}"
+            reader = csv.DictReader(f)
+            cat_cols = category_columns(reader.fieldnames or [])
+            for row in reader:
+                combo = "_".join(str(row[c]) for c in cat_cols)
                 combo_counts[combo] = combo_counts.get(combo, 0) + 1
                 total_seconds += float(row["구간초"])
+                for c in cat_cols:
+                    dist = category_distributions.setdefault(c, {})
+                    dist[row[c]] = dist.get(row[c], 0) + 1
 
     total_files = sum(combo_counts.values())
     return {
@@ -51,6 +62,7 @@ def compute_summary(dataset_dir: Path, new_file_count: int) -> SummaryData:
         "total_seconds": total_seconds,
         "total_duration_text": _format_duration(total_seconds),
         "combo_counts": combo_counts,
+        "category_distributions": category_distributions,
     }
 
 
