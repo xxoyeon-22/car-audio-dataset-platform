@@ -43,16 +43,14 @@ require_password()
 
 presets = load_config()
 
-st.markdown(
+st.html(
     '<h1 style="white-space:nowrap; font-size:clamp(1.1rem, 4vw, 2.25rem); '
-    'margin-bottom:0.2rem;">자동차 위치 오디오 데이터셋 구축 플랫폼</h1>',
-    unsafe_allow_html=True,
+    'margin-bottom:0.2rem;">자동차 위치 오디오 데이터셋 구축 플랫폼</h1>'
 )
-st.markdown(
+st.html(
     '<p style="color:#64748B; font-size:0.8rem; letter-spacing:0.08em; margin-top:0; margin-bottom:0.8rem;">'
     'Built by <a href="https://sites.google.com/view/soyul-han/home" target="_blank" '
-    'style="color:#2563EB; font-weight:600; text-decoration:none;">AURA LAB</a></p>',
-    unsafe_allow_html=True,
+    'style="color:#2563EB; font-weight:600; text-decoration:none;">AURA LAB</a></p>'
 )
 st.caption("음원 위치 추정(Sound Source Localization) 모델 학습용 데이터셋을 만듭니다.")
 

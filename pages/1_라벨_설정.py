@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 from pathlib import Path
 
@@ -78,10 +79,9 @@ for category in presets["categories"]:
     cat_key, cat_label = category["key"], category["label"]
     type_desc = "숫자" if category["numeric"] else "텍스트"
     mode_desc = "매번 직접 입력 (프리셋 없음)" if category["open_ended"] else "프리셋 중 선택"
-    st.markdown(
-        f'<h3 style="margin-bottom:0.2rem;">{cat_label} '
-        f'<span style="font-size:0.6em; font-weight:400; color:#64748B;">({type_desc} · {mode_desc})</span></h3>',
-        unsafe_allow_html=True,
+    st.html(
+        f'<h3 style="margin-bottom:0.2rem;">{html.escape(cat_label)} '
+        f'<span style="font-size:0.6em; font-weight:400; color:#64748B;">({type_desc} · {mode_desc})</span></h3>'
     )
 
     cat_del_key = f"confirm_remove_cat_{cat_key}"

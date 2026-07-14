@@ -26,5 +26,10 @@ div[data-testid="stExpander"] {
 
 
 def apply_theme() -> None:
-    """모든 페이지에서 공통으로 쓰는 화이트+블루 테마 CSS를 적용합니다."""
-    st.markdown(_THEME_CSS, unsafe_allow_html=True)
+    """모든 페이지에서 공통으로 쓰는 화이트+블루 테마 CSS를 적용합니다.
+
+    st.markdown(unsafe_allow_html=True) 대신 st.html()을 씀 — 느린 네트워크(터널 경유 접속 등)에서
+    페이지가 처음 그려질 때 <style> 태그 텍스트가 CSS로 해석되기 전에 그대로 화면에 잠깐 보이는
+    현상이 있었는데, HTML 전용 렌더링 경로인 st.html()이 더 안정적으로 처리함.
+    """
+    st.html(_THEME_CSS)
