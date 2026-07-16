@@ -6,6 +6,7 @@ from pathlib import Path
 
 import librosa
 import librosa.display
+import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -17,8 +18,15 @@ from src.label_config import load_config
 from src.segment_store import REVIEW_STATUSES, read_metadata_row, update_metadata_row
 from src.ui_theme import apply_theme
 
-# 그래프의 한글 라벨(파형, 멜 스펙트로그램 등)이 깨지지 않도록 한글 폰트 지정
-plt.rcParams["font.family"] = "Malgun Gothic"
+# 그래프의 한글 라벨(파형, 멜 스펙트로그램 등)이 깨지지 않도록 한글 폰트 지정.
+# 서버 OS마다 설치된 한글 폰트가 다르므로(Windows="Malgun Gothic", 클라우드 리눅스는
+# packages.txt로 설치한 fonts-nanum의 "NanumGothic" 등) 실제 설치된 폰트 중 첫 번째로
+# 찾아지는 것을 씀 — 하나도 없으면 조용히 기본 폰트로 남아 한글이 깨질 수 있음(경고 없음).
+_KOREAN_FONT_CANDIDATES = ["Malgun Gothic", "AppleGothic", "NanumGothic", "Noto Sans CJK KR", "Noto Sans KR"]
+_installed_fonts = {f.name for f in fm.fontManager.ttflist}
+_korean_font = next((name for name in _KOREAN_FONT_CANDIDATES if name in _installed_fonts), None)
+if _korean_font:
+    plt.rcParams["font.family"] = _korean_font
 plt.rcParams["axes.unicode_minus"] = False
 
 st.set_page_config(page_title="스펙트로그램 분석", page_icon="🎧", layout="wide")
